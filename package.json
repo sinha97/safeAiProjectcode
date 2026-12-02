@@ -1,0 +1,26 @@
+{
+  "name": "service-pulse",
+  "version": "2.0.0",
+  "private": true,
+  "description": "A morning service operations dashboard",
+  "scripts": {
+    "start": "npm run build && node backend/server.js",
+    "dev": "concurrently -k \"npm:dev:server\" \"npm:dev:client\"",
+    "dev:server": "node --watch backend/server.js",
+    "dev:client": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "test": "node --test backend/test/*.test.js client/test/*.test.mjs"
+  },
+  "dependencies": {
+    "dotenv": "^16.6.1",
+    "express": "^5.1.0",
+    "mongoose": "^8.19.1",
+    "mongodb-memory-server": "^10.2.3",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "vite": "^7.2.2"
+  }
+}

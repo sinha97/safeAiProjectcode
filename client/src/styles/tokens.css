@@ -1,0 +1,23 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
+
+:root {
+  --bg: #f5f6f3;
+  --paper: #ffffff;
+  --paper-subtle: #fbfcfa;
+  --ink: #182522;
+  --ink-strong: #29382f;
+  --muted: #69756f;
+  --muted-light: #89938d;
+  --line: #e8ece8;
+  --line-strong: #e0e5e0;
+  --green: #16765b;
+  --green-soft: #e5f3ed;
+  --amber: #b17838;
+  --amber-soft: #fcf0e2;
+  --red: #bd6159;
+  --red-soft: #faeae8;
+  --focus-ring: #1e4a3d;
+  --mono: 'DM Mono', monospace;
+  --sans: 'DM Sans', sans-serif;
+  --display: 'Manrope', sans-serif;
+}
