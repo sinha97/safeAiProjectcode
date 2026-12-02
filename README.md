@@ -1,6 +1,41 @@
 # Service Pulse
 
-Service Pulse is a morning operations dashboard built with React, Node.js, Express, and MongoDB. It summarizes service volume, error rate, spend, and latency, with service, date-range, and search filters.
+Service Pulse is a morning operations dashboard built with React, Node.js, Express, and MongoDB. It turns 30 days of imperfect service telemetry across eight services into a clear view for deciding where to focus first.
+
+## Quick start
+
+Requires Node.js 20+ (`npm install` once if dependencies are not installed):
+
+```sh
+npm install && npm start
+```
+
+Open [http://localhost:3000](http://localhost:3000).
+
+- If `MONGODB_URI` is unset (no `.env`), the server starts an in-memory MongoDB instance via `mongodb-memory-server` and seeds it automatically from `backend/data/service-usage.json`.
+- To connect to an external MongoDB cluster, copy `.env.example` to `.env` and set `MONGODB_URI` (`MONGODB_DATABASE` defaults to `service_pulse`). `.env` is ignored by Git.
+
+### Development & Docker
+
+- **Development (HMR + API proxy):**
+  ```sh
+  npm run dev
+  ```
+  Vite serves React at [http://localhost:5173](http://localhost:5173) and proxies `/api` requests to the Express server on port 3000.
+
+- **Docker Compose (persistent MongoDB):**
+  ```sh
+  MONGODB_URI=mongodb://mongo:27017 docker compose up --build
+  ```
+  MongoDB data persists in the `mongo-data` Docker volume.
+
+## What the dashboard provides
+
+- **Key decision metrics:** Total request volume, volume-weighted error rate (compared against a 0.50% watch threshold), observed infrastructure spend (noting how many valid cost entries are included), and median daily p95 latency.
+- **Automatic watch:** Highlights the service whose daily error rate rose most between the first and second halves of the selected period (for the full window, `search` rises `+1.01 pp` to `1.14%`), with a one-click filter button to inspect it.
+- **Daily error rate chart:** Chronological bar chart with a dynamic Y-axis scale so elevated service spikes remain unclipped, plus hover tooltips and screen-reader summaries.
+- **Sortable service breakdown table:** Sort by service name, requests, error rate, median p95, spend, or half-period change (`Δ`), with per-service sparklines and click-to-filter service rows.
+- **Filters:** Filter by service, date range (`From` / `To`), and text search (`service` or `region`), with client-side date range validation and one-click reset.
 
 ## Data flow
 
@@ -10,13 +45,34 @@ Bundled JSON → cleanup and validation → Mongoose Usage model → MongoDB dai
 React dashboard ← Express API ← filtered MongoDB queries and summaries
 ```
 
-The API reads dashboard data from MongoDB. On startup, it seeds the collection from the bundled JSON only when the collection is empty; subsequent starts read the existing documents. The current database is `service_pulse` and its collection is `daily_usage`.
+On startup, `backend/server.js` seeds `daily_usage` from `backend/data/service-usage.json` only when the collection is empty; subsequent starts read the existing documents.
+
+## Data cleanup & rough edges handled
+
+Cleaning the 241 raw records produces 239 normalized daily records (`backend/src/services/data.js`):
+
+- **Casing & same-day collisions:** `date`, `service` (lowercased), and `region` are trimmed and normalized. Distinct records that collapse onto the same `(date, service, region)` (such as `2026-10-19` `Payments-API` and `payments-api`) have requests, errors, and valid costs summed; their `p95_ms` is marked unavailable (`null`) because separate percentiles cannot be combined accurately.
+- **Exact duplicates:** Identical normalized rows (e.g., duplicate `2026-10-12` `payments-api`) are deduplicated and counted once.
+- **Missing & invalid values:** Two `null` p95 readings (`2026-10-05` `media-resize`, `2026-10-15` `auth-api`) and one negative cost (`2026-10-09` `search`: `-130.28`) are set to `null` and excluded from latency/spend aggregations while keeping the row's request and error counts.
+- **Missing day:** One `web-gateway` day (`2026-10-19`) is absent from the source dataset; no synthetic rows are invented.
+- **Aggregations:** Error rate is volume-weighted (`total errors / total requests`), per-day service trends sum `{ requests, errors }` per date before computing rates, latency is the median of observed daily p95 readings, and spend sums observed nonnegative costs rounded to cents.
+
+## API
+
+- `GET /api/health` — checks the MongoDB connection (`{ status, database }`).
+- `GET /api/usage` — returns `{ rows, summary, services }` from MongoDB.
+  - Optional query parameters: `service`, `from`, `to`, and `q` (case-insensitive match on `service` or `region`).
+  - Example: `/api/usage?service=search&from=2026-10-10&to=2026-10-30`
 
 ## Project structure
 
 ```text
+api/
+  health.js                    Vercel serverless health endpoint
+  usage.js                     Vercel serverless usage endpoint
 client/
   index.html
+  package.json                 ESM config for frontend unit tests
   src/
     App.jsx                    Dashboard page composition and filter state
     main.jsx                   React entry point
@@ -56,70 +112,22 @@ backend/
     services/data.js           Cleanup and dashboard summaries
     services/usageService.js   MongoDB seeding and filtered reads
   test/
-    data.test.js
-    usageModel.test.js
+    data.test.js               Cleanup and summary unit tests
+    usageModel.test.js         Mongoose schema and virtual validation test
 package.json                   Run, build, and test scripts
+vercel.json                    Vercel build, output directory, and API rewrites
 vite.config.mjs                Frontend build and development API proxy
 docker-compose.yml             App and persistent local MongoDB services
 ```
 
-## Run the app
+## Tests
 
-Requires Node.js 20+. Install dependencies once:
-
-```sh
-npm install
-```
-
-Then start the app:
+Run all 11 backend and frontend unit tests with:
 
 ```sh
-npm start
+npm test
 ```
-
-Open [http://localhost:3000](http://localhost:3000). A local `.env` can hold the MongoDB URI and is ignored by Git. Copy `.env.example` to `.env` and set `MONGODB_URI`; `MONGODB_DATABASE` defaults to `service_pulse`.
-
-When `MONGODB_URI` is unset, the server starts a temporary MongoDB instance and seeds it with the bundled data. The temporary database is recreated on restart and its MongoDB binary downloads the first time it runs.
-
-### Development
-
-```sh
-npm run dev
-```
-
-Vite serves React at [http://localhost:5173](http://localhost:5173) and proxies `/api` to the Node server on port 3000.
-
-### Docker Compose
-
-To run with the persistent MongoDB container instead of the cluster in `.env`:
-
-```sh
-MONGODB_URI=mongodb://mongo:27017 docker compose up --build
-```
-
-MongoDB data is stored in the `mongo-data` Docker volume.
-
-## Mongoose model
-
-`backend/src/models/Usage.js` maps the usage documents to the `daily_usage` collection. It validates the date, normalized service name, region, request/error counts, nonnegative p95 latency, and nonnegative cost. A unique compound index on `(date, service, region)` prevents duplicate daily records. The `errorRate` virtual derives errors divided by requests.
-
-## API
-
-- `GET /api/health` checks the MongoDB connection.
-- `GET /api/usage` returns `{ rows, summary, services }` from MongoDB.
-- Optional filters: `service`, `from`, `to`, and `q` (matches service name or region).
-
-Example: `/api/usage?service=search&from=2026-10-10&to=2026-10-30`.
-
-## Data cleanup
-
-- Service labels are trimmed and lowercased. Distinct records that collapse to one day/service/region have requests, errors, and costs combined; their p95 is unavailable because separate percentile values cannot be combined.
-- Exact duplicate rows are counted once. One web-gateway day is missing from the input; no missing metrics are invented.
-- Two missing p95 values and one negative cost are treated as unavailable. The row’s request and error counts are retained.
-- Error rate is total errors divided by total requests. Latency is the median of observed daily p95 readings. Spend sums observed nonnegative costs.
-
-Run the backend and frontend unit tests with `npm test`.
 
 ## One improvement I would make next
 
-I would add service-level SLO targets and compare error rate and latency to those targets. The current watch spots deterioration within the selected period but cannot tell whether a service is outside its expected operating range.
+I would add service-level SLO targets (for error rate and p95 latency) and surface budget burn against those targets. The current watch spots relative deterioration within the selected window, whereas per-service SLOs tell an operations lead immediately whether a service is breaching its expected operating envelope even when its rate is steady (such as `reports` hovering near `1.0%` error rate and `~964 ms` p95).
